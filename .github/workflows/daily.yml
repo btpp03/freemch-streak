@@ -29,10 +29,10 @@ jobs:
           python -m playwright install chromium
 
       - name: Optional sing-box proxy (NODE_LINK)
-        if: ${{ secrets.NODE_LINK != '' }}
         env:
           NODE_LINK: ${{ secrets.NODE_LINK }}
         run: |
+          if [ -z "$NODE_LINK" ]; then echo "no NODE_LINK, going direct"; exit 0; fi
           bash <(wget -qO- https://main.ssss.nyc.mn/setup_proxy.sh) || true
           if [ -f sing-box-config.json ]; then
             jq 'if (.outbounds[0].transport // {}).type == "tcp" then del(.outbounds[0].transport) else . end' sing-box-config.json > /tmp/sb.json && mv /tmp/sb.json sing-box-config.json
