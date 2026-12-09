@@ -1,0 +1,57 @@
+name: FreeMcHosting stock watch
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '*/30 * * * *'   # 备用；主用 cron-job.org 每 30 分钟打 workflow_dispatch
+
+permissions:
+  contents: read
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: System deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb xauth \
+            libnss3 libnspr4 libatk1.0-0 libatk-bridge2.0-0 libcups2 libdrm2 \
+            libxkbcommon0 libxcomposite1 libxdamage1 libxfixes3 libxrandr2 libgbm1 \
+            libasound2t64 libpango-1.0-0 libcairo2
+
+      - name: Python deps
+        run: |
+          pip install --quiet playwright pynacl
+          python -m playwright install chromium
+
+      - name: Optional sing-box proxy
+        env:
+          NODE_LINK: ${{ secrets.NODE_LINK }}
+        run: |
+          if [ -z "$NODE_LINK" ]; then echo "no NODE_LINK"; exit 0; fi
+          bash <(wget -qO- https://main.ssss.nyc.mn/setup_proxy.sh) || true
+          if [ -f sing-box-config.json ]; then
+            nohup ./sing-box run -c sing-box-config.json > sing-box.log 2>&1 &
+            sleep 6
+            curl -x socks5://127.0.0.1:1080 -s --max-time 15 https://api.ipify.org || echo "(proxy self-check failed)"
+          fi
+
+      - name: Watch stock
+        env:
+          FMCH_EMAIL: ${{ secrets.FMCH_EMAIL }}
+          FMCH_PASSWORD: ${{ secrets.FMCH_PASSWORD }}
+          FMCH_COOKIE: ${{ secrets.FMCH_COOKIE }}
+          PROXY_SERVER: ${{ secrets.PROXY_SERVER }}
+          GH_PAT: ${{ secrets.GH_PAT }}
+          GH_REPO: ${{ github.repository }}
+          TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
+          TG_CHAT_ID: ${{ secrets.TG_CHAT_ID }}
+        run: xvfb-run -a -s "-screen 0 1400x1100x24" python watch.py
+
+      - name: Cleanup
+        if: always()
+        run: pkill -f sing-box || true
