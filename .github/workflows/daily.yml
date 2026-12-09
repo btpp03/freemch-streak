@@ -1,0 +1,66 @@
+name: FreeMcHosting daily streak
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '10 0 * * *'   # 00:10 UTC = 08:10 北京时间（GA 原生 schedule 常不触发，主用外部 cron-job.org 打 workflow_dispatch）
+
+permissions:
+  contents: read
+
+jobs:
+  claim:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: System deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb xauth jq \
+            libnss3 libnspr4 libatk1.0-0 libatk-bridge2.0-0 libcups2 libdrm2 \
+            libxkbcommon0 libxcomposite1 libxdamage1 libxfixes3 libxrandr2 libgbm1 \
+            libasound2t64 libpango-1.0-0 libcairo2
+
+      - name: Python deps
+        run: |
+          pip install --quiet playwright
+          python -m playwright install chromium
+
+      - name: Optional sing-box proxy (NODE_LINK)
+        if: ${{ secrets.NODE_LINK != '' }}
+        env:
+          NODE_LINK: ${{ secrets.NODE_LINK }}
+        run: |
+          bash <(wget -qO- https://main.ssss.nyc.mn/setup_proxy.sh) || true
+          if [ -f sing-box-config.json ]; then
+            jq 'if (.outbounds[0].transport // {}).type == "tcp" then del(.outbounds[0].transport) else . end' sing-box-config.json > /tmp/sb.json && mv /tmp/sb.json sing-box-config.json
+            nohup ./sing-box run -c sing-box-config.json > sing-box.log 2>&1 &
+            sleep 6
+            curl -x socks5://127.0.0.1:1080 -s --max-time 15 https://api.ipify.org || echo "(proxy self-check failed)"
+          else
+            echo "[WARN] sing-box config missing"; cat sing-box.log 2>/dev/null || true
+          fi
+
+      - name: Claim streak
+        env:
+          FMCH_EMAIL: ${{ secrets.FMCH_EMAIL }}
+          FMCH_PASSWORD: ${{ secrets.FMCH_PASSWORD }}
+          PROXY_SERVER: ${{ secrets.PROXY_SERVER }}
+          TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
+          TG_CHAT_ID: ${{ secrets.TG_CHAT_ID }}
+        run: |
+          xvfb-run -a -s "-screen 0 1400x1000x24" python claim.py
+
+      - name: Upload screenshot
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: shot
+          path: /tmp/fmch_shot.png
+          if-no-files-found: ignore
+
+      - name: Cleanup
+        if: always()
+        run: pkill -f sing-box || true
