@@ -10,6 +10,8 @@ echo "===== fmch boot $(date -u)"
 PR=$V/proot; R=$V/alpine
 chmod +x "$PR" 2>/dev/null
 P() { "$PR" -0 -r "$R" -b /proc -b /dev -b /etc/resolv.conf -w /root /bin/sh -c "$1"; }
+mkdir -p "$R/root"
+cp -f "$V/start.sh" "$R/root/start.sh"
 chmod +x "$R/root/start.sh" 2>/dev/null
 
 if [ ! -x "$R/bin/sh" ]; then
